@@ -1,0 +1,10 @@
+{
+    "model": "TF-IDF + Logistic Regression",
+    "configuration": "C_unigramas_bigramas_balanceado",
+    "accuracy": 0.8715,
+    "macro_f1": 0.835190337507986,
+    "weighted_f1": 0.8741263876941524,
+    "training_time_seconds": 3.1669996000127867,
+    "inference_time_seconds": 0.09518660005414858,
+    "n_test_examples": 2000
+}

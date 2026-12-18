@@ -1,0 +1,52 @@
+{
+    "model": "llama3.2:3b",
+    "selection_metric": "macro_f1",
+    "tie_break_metric": "accuracy",
+    "number_of_configurations": 3,
+    "configurations": {
+        "A_zero_shot_etiquetas": {
+            "use_definitions": false,
+            "use_few_shot": false
+        },
+        "B_zero_shot_definiciones": {
+            "use_definitions": true,
+            "use_few_shot": false
+        },
+        "C_few_shot_1_por_clase": {
+            "use_definitions": true,
+            "use_few_shot": true
+        }
+    },
+    "generation_options": {
+        "temperature": 0,
+        "seed": 42,
+        "num_ctx": 2048,
+        "num_predict": 20
+    },
+    "label_names": [
+        "sadness",
+        "joy",
+        "love",
+        "anger",
+        "fear",
+        "surprise"
+    ],
+    "label_definitions": {
+        "sadness": "unhappiness, grief, loneliness, disappointment or hopelessness",
+        "joy": "happiness, pleasure, optimism, pride, enthusiasm or satisfaction",
+        "love": "affection, attachment, caring, tenderness or admiration",
+        "anger": "irritation, frustration, resentment, hostility or rage",
+        "fear": "anxiety, worry, nervousness, insecurity or dread",
+        "surprise": "astonishment, shock or amazement caused by something unexpected"
+    },
+    "few_shot_example_ids": [
+        "train_04435",
+        "train_06590",
+        "train_07127",
+        "train_00214",
+        "train_14113",
+        "train_06981"
+    ],
+    "validation_examples": 1993,
+    "test_examples": 2000
+}

@@ -1,0 +1,15 @@
+{
+    "model": "DistilBERT",
+    "configuration": "A_lr_5e-5",
+    "training_examples": 17916,
+    "test_examples": 2000,
+    "epochs": 3,
+    "learning_rate": 5e-05,
+    "use_class_weights": false,
+    "max_length": 128,
+    "accuracy": 0.9325,
+    "macro_f1": 0.8844961716087117,
+    "weighted_f1": 0.9319339489000354,
+    "training_time_seconds": 1480.3064534000005,
+    "test_inference_time_seconds": 17.992154599982314
+}

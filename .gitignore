@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+.env
+data/emotion_fixed/
+data/emotion_clean/
+models/
+results/**/*.parquet
+results/**/*predictions*.csv
+results/**/few_shot_examples.csv
+results/**/openrouter_validation_*.csv
+!results/**/openrouter_validation_results.csv
+!results/**/openrouter_validation_200_ids.csv

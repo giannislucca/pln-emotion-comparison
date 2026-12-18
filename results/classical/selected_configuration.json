@@ -1,0 +1,13 @@
+{
+    "selected_configuration": "C_unigramas_bigramas_balanceado",
+    "selection_metric": "macro_f1",
+    "configuration": {
+        "ngram_range": [
+            1,
+            2
+        ],
+        "min_df": 2,
+        "class_weight": "balanced",
+        "C": 1.0
+    }
+}

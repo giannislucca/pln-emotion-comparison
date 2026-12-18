@@ -1,0 +1,2 @@
+model,configuration,accuracy,macro_f1,weighted_f1
+Llama 3.2 3B Instruct,C_few_shot_1_por_clase,0.549,0.46797454781966835,0.5473809711833141

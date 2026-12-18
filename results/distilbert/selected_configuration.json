@@ -1,0 +1,15 @@
+{
+    "model_checkpoint": "distilbert-base-uncased",
+    "selected_configuration": "A_lr_5e-5",
+    "selection_metric": "macro_f1",
+    "best_epoch": 3,
+    "max_length": 128,
+    "configuration": {
+        "learning_rate": 5e-05,
+        "use_class_weights": false,
+        "per_device_train_batch_size": 16,
+        "per_device_eval_batch_size": 32,
+        "weight_decay": 0.01,
+        "warmup_ratio": 0.1
+    }
+}

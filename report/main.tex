@@ -1,0 +1,375 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-nodecimaldot]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{amsmath}
+\usepackage{siunitx}
+\usepackage{xcolor}
+\usepackage{csquotes}
+\usepackage[
+    backend=biber,
+    style=authoryear,
+    sorting=nyt,
+    maxcitenames=2,
+    maxbibnames=20
+]{biblatex}
+\usepackage[hidelinks]{hyperref}
+
+\geometry{margin=2.5cm}
+\addbibresource{references.bib}
+
+\sisetup{
+    output-decimal-marker={,},
+    round-mode=places,
+    round-precision=4
+}
+
+\newcommand{\macroF}{\ensuremath{F_{1}^{\mathrm{macro}}}}
+\newcommand{\weightedF}{\ensuremath{F_{1}^{\mathrm{ponderado}}}}
+
+\title{\textbf{Comparación de enfoques para clasificación de emociones en texto}\\
+\large Métodos clásicos, fine-tuning de Transformers y prompting con LLM}
+\author{Gian Lucca Sanza\\
+Universidad de Buenos Aires}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Este trabajo compara tres generaciones de técnicas de Procesamiento del Lenguaje Natural sobre una misma tarea de clasificación multiclase de emociones: un enfoque clásico basado en TF--IDF y regresión logística, un enfoque de Deep Learning mediante fine-tuning de DistilBERT y un enfoque basado en Large Language Models mediante prompting. Se utilizó el conjunto \textit{Emotion} asociado al trabajo CARER, con seis etiquetas: \textit{sadness}, \textit{joy}, \textit{love}, \textit{anger}, \textit{fear} y \textit{surprise}. Las particiones fueron limpiadas para eliminar textos duplicados, etiquetas contradictorias e intersecciones entre entrenamiento, validación y prueba. La selección de configuraciones se realizó con macro-F1 sobre validación y la evaluación final se efectuó una única vez sobre el mismo conjunto de test. DistilBERT obtuvo el mejor resultado, con una exactitud de 0,9325 y un macro-F1 de 0,8845. El enfoque clásico alcanzó 0,8715 y 0,8352, respectivamente, mientras que Llama 3.2 3B mediante prompting obtuvo 0,5490 y 0,4680. Los resultados muestran que, para una tarea supervisada con fronteras de clase específicas del conjunto de datos, la adaptación con ejemplos etiquetados fue considerablemente más efectiva que el uso directo de un LLM generalista.
+\end{abstract}
+
+\section{Introducción}
+
+La clasificación automática de emociones busca asignar a un texto una categoría afectiva a partir de su contenido lingüístico. La tarea presenta dificultades particulares: una misma expresión puede admitir más de una interpretación, algunas clases poseen fronteras semánticas cercanas y la distribución de etiquetas suele ser desbalanceada. En este contexto, resulta útil comparar cómo distintas generaciones de métodos de PLN representan el texto y aprovechan la información supervisada.
+
+El objetivo de este trabajo es resolver una misma tarea mediante tres enfoques:
+
+\begin{enumerate}
+    \item un método clásico basado en representación TF--IDF y regresión logística;
+    \item un modelo neuronal preentrenado, DistilBERT, adaptado mediante fine-tuning;
+    \item modelos fundacionales utilizados mediante prompting, sin entrenamiento sobre la totalidad del conjunto etiquetado.
+\end{enumerate}
+
+La comparación se diseñó para preservar las mismas particiones, la misma métrica principal y un presupuesto de experimentación acotado. Se evaluaron como máximo tres configuraciones principales por enfoque y se seleccionó cada alternativa usando \macroF{} en validación. El conjunto de test permaneció reservado hasta congelar las decisiones metodológicas.
+
+\section{Datos y preparación}
+
+\subsection{Conjunto de datos}
+
+Se utilizó el conjunto \textit{Emotion}, distribuido en Hugging Face como \texttt{dair-ai/emotion} y vinculado con el trabajo CARER de \textcite{saravia2018carer}. La versión original contiene 16\,000 observaciones de entrenamiento, 2\,000 de validación y 2\,000 de test. Cada texto está escrito en inglés y posee una de seis etiquetas:
+
+\begin{center}
+\textit{sadness}, \textit{joy}, \textit{love}, \textit{anger}, \textit{fear} y \textit{surprise}.
+\end{center}
+
+No se encontraron valores faltantes. En la partición original de entrenamiento, las clases más frecuentes fueron \textit{joy} y \textit{sadness}, mientras que \textit{surprise} representó solamente el 3,58\% de los ejemplos. Esta asimetría justificó utilizar macro-F1 como métrica principal, dado que pondera por igual el desempeño de todas las clases.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.78\textwidth]{figures/distribucion_clases.png}
+    \caption{Distribución de clases en la partición original de entrenamiento, antes de la limpieza.}
+    \label{fig:class_distribution}
+\end{figure}
+
+Los textos son breves: antes de la limpieza presentaron una media de 19,17 palabras, una mediana de 17 y un máximo de 66 palabras.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.76\textwidth]{figures/longitud_textos.png}
+    \caption{Distribución de la longitud de los textos de entrenamiento.}
+    \label{fig:text_length}
+\end{figure}
+
+\subsection{Limpieza y particiones definitivas}
+
+La exploración detectó textos repetidos dentro de las particiones y algunas repeticiones asociadas con etiquetas diferentes. También se observaron intersecciones entre las particiones originales: cinco textos compartidos entre entrenamiento y validación, once entre entrenamiento y test, y tres entre validación y test.
+
+La limpieza siguió dos reglas. Primero, se eliminaron todos los textos que aparecían con etiquetas contradictorias dentro de una partición; cuando un texto estaba repetido con la misma etiqueta, se conservó una sola observación. Segundo, se eliminaron intersecciones entre particiones manteniendo la prioridad
+\[
+\text{test} > \text{validación} > \text{entrenamiento}.
+\]
+De esta forma, ningún texto del conjunto de evaluación fue eliminado para favorecer el entrenamiento y se evitó fuga de información.
+
+Las particiones definitivas fueron:
+
+\begin{table}[H]
+    \centering
+    \caption{Tamaños finales luego de la limpieza.}
+    \label{tab:final_splits}
+    \begin{tabular}{lr}
+        \toprule
+        Partición & Cantidad de ejemplos \\
+        \midrule
+        Entrenamiento & 15\,923 \\
+        Validación & 1\,993 \\
+        Test & 2\,000 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+Se fijó la semilla aleatoria en 42 para las operaciones reproducibles. Todos los enfoques reutilizaron exactamente estas particiones.
+
+\section{Metodología experimental}
+
+\subsection{Métricas y criterio de selección}
+
+La métrica principal fue el macro-F1:
+\[
+\macroF =
+\frac{1}{K}
+\sum_{k=1}^{K}
+F_{1,k},
+\]
+donde \(K=6\) es la cantidad de clases. A diferencia de la exactitud, esta métrica no permite que las clases mayoritarias dominen el resultado global. También se reportaron exactitud y F1 ponderado por soporte. En caso de empate en macro-F1, se utilizó exactitud como criterio secundario.
+
+Cada enfoque comparó como máximo tres configuraciones principales sobre validación. Una vez elegida la mejor, se reentrenaron los métodos supervisados con la unión de entrenamiento y validación, y se efectuó una sola evaluación final sobre test.
+
+\subsection{Enfoque clásico: TF--IDF y regresión logística}
+
+El enfoque clásico utilizó un \textit{pipeline} de scikit-learn \parencite{pedregosa2011scikit} compuesto por:
+
+\begin{itemize}
+    \item vectorización TF--IDF en minúsculas;
+    \item descarte de términos con frecuencia documental menor que dos;
+    \item regresión logística multiclase con \(C=1\) y un máximo de 1000 iteraciones.
+\end{itemize}
+
+TF--IDF asigna mayor peso a términos frecuentes dentro de un documento pero poco frecuentes en el corpus \parencite{salton1988term}. Se compararon tres configuraciones:
+
+\begin{enumerate}
+    \item unigramas sin balanceo;
+    \item unigramas y bigramas sin balanceo;
+    \item unigramas y bigramas con pesos de clase balanceados.
+\end{enumerate}
+
+La tercera configuración fue seleccionada. Su vocabulario contenía 32\,776 características. Además del rendimiento cuantitativo, los coeficientes de la regresión logística permitieron inspeccionar los términos con mayor asociación a cada emoción.
+
+\subsection{Deep Learning: fine-tuning de DistilBERT}
+
+El segundo enfoque empleó \texttt{distilbert-base-uncased}, una versión destilada de BERT diseñada para reducir tamaño y costo de inferencia conservando gran parte de la capacidad representacional del modelo original \parencite{sanh2019distilbert}. La implementación utilizó la biblioteca Transformers \parencite{wolf2020transformers}.
+
+El análisis de longitudes tokenizadas mostró un máximo de 87 tokens en entrenamiento. Se fijó una longitud máxima de 128 tokens, por lo que no fue necesario truncar ejemplos. Se usó \textit{padding} dinámico, completando cada lote hasta la longitud del texto más largo presente en ese lote.
+
+Las tres configuraciones evaluadas compartieron:
+
+\begin{itemize}
+    \item tres épocas como máximo;
+    \item tamaño de lote 16 en entrenamiento y 32 en evaluación;
+    \item \textit{weight decay} de 0,01;
+    \item calentamiento durante el 10\% de los pasos;
+    \item evaluación y guardado al finalizar cada época;
+    \item selección del mejor punto mediante macro-F1;
+    \item precisión mixta FP16 al entrenar sobre GPU.
+\end{itemize}
+
+Las variantes fueron una tasa de aprendizaje de \(5\times10^{-5}\), una tasa de \(2\times10^{-5}\), y esta última combinada con entropía cruzada ponderada por clase. La mejor alternativa utilizó \(5\times10^{-5}\), sin ponderación, y alcanzó su mejor resultado en la tercera época. Para el modelo final se combinaron entrenamiento y validación, obteniendo 17\,916 ejemplos.
+
+\subsection{LLM: clasificación mediante prompting}
+
+La comparación principal con LLM utilizó \texttt{llama3.2:3b} ejecutado localmente mediante Ollama. Llama pertenece a una familia de modelos fundacionales autoregresivos \parencite{grattafiori2024llama}. No se modificaron sus parámetros: la tarea se resolvió exclusivamente mediante instrucciones y ejemplos en contexto.
+
+Se forzó una salida JSON estructurada con exactamente una de las seis etiquetas y se utilizó temperatura cero. Las tres configuraciones fueron:
+
+\begin{enumerate}
+    \item \textbf{zero-shot con etiquetas}: únicamente nombres de clases;
+    \item \textbf{zero-shot con definiciones}: nombres y definiciones breves;
+    \item \textbf{few-shot}: definiciones y un ejemplo de entrenamiento elegido aleatoriamente por cada clase.
+\end{enumerate}
+
+El prompt indicó clasificar la emoción dominante experimentada por el autor, en lugar de emociones meramente mencionadas. La configuración few-shot fue seleccionada sobre la validación completa.
+
+Como análisis exploratorio posterior, se probaron Llama 3.3 70B Instruct mediante OpenRouter y Gemini 2.5 Flash mediante su API oficial. Estos experimentos se realizaron sobre muestras estratificadas de 200 ejemplos de validación y 200 de test, procesadas en lotes de 25. Por utilizar un tamaño de evaluación diferente, sus resultados no forman parte de la comparación principal. Gemini 2.5 Flash admite salidas estructuradas, funcionalidad utilizada para restringir las respuestas al esquema esperado \parencite{google2025gemini25}.
+
+\section{Resultados}
+
+\subsection{Selección de configuraciones en validación}
+
+La Tabla~\ref{tab:validation_results} resume las configuraciones principales. El modelo clásico se benefició claramente del balanceo de clases. En DistilBERT, la tasa de aprendizaje más alta de las consideradas obtuvo el mejor macro-F1 y la ponderación de clases no produjo mejoras. En Llama 3.2, el agregado de un ejemplo por clase fue superior a las dos variantes zero-shot, aunque el rendimiento permaneció muy por debajo de los métodos supervisados.
+
+\begin{table}[H]
+    \centering
+    \caption{Resultados de validación utilizados para seleccionar cada configuración.}
+    \label{tab:validation_results}
+    \resizebox{\textwidth}{!}{
+    \begin{tabular}{lllrrr}
+        \toprule
+        Enfoque & Configuración & Descripción & Exactitud & Macro-F1 & F1 ponderado \\
+        \midrule
+        \multirow{3}{*}{Clásico}
+        & A & Unigramas & 0,8650 & 0,8146 & 0,8609 \\
+        & B & Unigramas + bigramas & 0,8289 & 0,7527 & 0,8187 \\
+        & C & Unigramas + bigramas + balanceo & \textbf{0,8751} & \textbf{0,8489} & \textbf{0,8760} \\
+        \midrule
+        \multirow{3}{*}{DistilBERT}
+        & A & \(5\times10^{-5}\), sin pesos & \textbf{0,9448} & \textbf{0,9202} & \textbf{0,9448} \\
+        & B & \(2\times10^{-5}\), sin pesos & 0,9413 & 0,9170 & 0,9415 \\
+        & C & \(2\times10^{-5}\), balanceado & 0,9358 & 0,9093 & 0,9365 \\
+        \midrule
+        \multirow{3}{*}{Llama 3.2 3B}
+        & A & Zero-shot, solo etiquetas & 0,5148 & 0,4382 & 0,5072 \\
+        & B & Zero-shot con definiciones & 0,5243 & 0,4586 & 0,5185 \\
+        & C & Few-shot, un ejemplo por clase & \textbf{0,5469} & \textbf{0,4936} & \textbf{0,5455} \\
+        \bottomrule
+    \end{tabular}
+    }
+\end{table}
+
+\subsection{Comparación principal en test}
+
+La Tabla~\ref{tab:test_results} presenta la evaluación final sobre los mismos 2\,000 ejemplos. DistilBERT fue el mejor enfoque en las tres métricas. El método clásico también obtuvo un resultado alto, con una diferencia de solo 0,0493 puntos absolutos de macro-F1 respecto de DistilBERT. En cambio, Llama 3.2 quedó 0,3672 puntos por debajo del modelo clásico y 0,4165 por debajo de DistilBERT.
+
+\begin{table}[H]
+    \centering
+    \caption{Resultados finales sobre el conjunto común de test.}
+    \label{tab:test_results}
+    \begin{tabular}{lrrr}
+        \toprule
+        Modelo & Exactitud & Macro-F1 & F1 ponderado \\
+        \midrule
+        TF--IDF + regresión logística & 0,8715 & 0,8352 & 0,8741 \\
+        DistilBERT fine-tuned & \textbf{0,9325} & \textbf{0,8845} & \textbf{0,9319} \\
+        Llama 3.2 3B, few-shot & 0,5490 & 0,4680 & 0,5474 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.78\textwidth]{figures/comparacion_macro_f1.png}
+    \caption{Macro-F1 de los tres enfoques sobre el mismo conjunto de test.}
+    \label{fig:macro_comparison}
+\end{figure}
+
+En términos computacionales, el modelo clásico requirió 3,17 segundos para el entrenamiento final y 0,10 segundos para inferir los 2\,000 textos. DistilBERT demandó 24,67 minutos de entrenamiento y 17,99 segundos de inferencia sobre una NVIDIA GeForce GTX 1660 SUPER. No se registró en el notebook un tiempo total equivalente para Llama 3.2, por lo que no se realiza una comparación directa de latencia.
+
+\subsection{Resultados por clase}
+
+La Tabla~\ref{tab:per_class_f1} muestra el F1 de cada clase. DistilBERT dominó en cinco de las seis emociones. La excepción fue \textit{surprise}, donde el modelo clásico obtuvo 0,7134 frente a 0,7059. Este resultado debe interpretarse con cautela porque \textit{surprise} posee solamente 66 casos de test.
+
+\begin{table}[H]
+    \centering
+    \caption{F1 por clase en test.}
+    \label{tab:per_class_f1}
+    \resizebox{\textwidth}{!}{
+    \begin{tabular}{lrrrrrr}
+        \toprule
+        Modelo & sadness & joy & love & anger & fear & surprise \\
+        \midrule
+        TF--IDF + regresión logística
+        & 0,9039 & 0,8968 & 0,7805 & 0,8654 & 0,8513 & \textbf{0,7134} \\
+        DistilBERT
+        & \textbf{0,9692} & \textbf{0,9509} & \textbf{0,8457}
+        & \textbf{0,9362} & \textbf{0,8991} & 0,7059 \\
+        Llama 3.2 3B
+        & 0,6330 & 0,5954 & 0,3088 & 0,5233 & 0,4483 & 0,2991 \\
+        \bottomrule
+    \end{tabular}
+    }
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{figures/comparacion_f1_por_clase.png}
+    \caption{Comparación de F1 por emoción.}
+    \label{fig:class_f1}
+\end{figure}
+
+Llama 3.2 presentó sus mayores dificultades en \textit{love} y \textit{surprise}. Para \textit{sadness} alcanzó un \textit{recall} de 0,7986, pero con precisión 0,5243, lo que indica una tendencia a asignar esa clase en exceso. En contraste, DistilBERT produjo resultados altos y relativamente estables, aunque también redujo su rendimiento en la clase minoritaria \textit{surprise}.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/matriz_distilbert_test.png}
+        \caption{DistilBERT.}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/matriz_llama32_test.png}
+        \caption{Llama 3.2 3B.}
+    \end{subfigure}
+    \caption{Matrices de confusión sobre los 2\,000 ejemplos de test.}
+    \label{fig:confusion_matrices}
+\end{figure}
+
+\subsection{Experimentos exploratorios con LLM de mayor capacidad}
+
+La Tabla~\ref{tab:exploratory_llm} resume los resultados obtenidos sobre la muestra estratificada de 200 ejemplos de test. Llama 3.3 70B utilizó la configuración zero-shot con definiciones, seleccionada sobre una muestra de 200 casos de validación. Gemini 2.5 Flash se evaluó con definiciones y salida estructurada.
+
+\begin{table}[H]
+    \centering
+    \caption{Resultados exploratorios de LLM sobre 200 ejemplos estratificados de test. No son directamente comparables con la Tabla~\ref{tab:test_results}.}
+    \label{tab:exploratory_llm}
+    \resizebox{\textwidth}{!}{
+    \begin{tabular}{llrrrr}
+        \toprule
+        Modelo & Configuración & Exactitud & Macro-F1 & F1 ponderado & Tiempo registrado (s) \\
+        \midrule
+        Llama 3.3 70B Instruct & Zero-shot con definiciones
+        & 0,5550 & 0,4882 & 0,5678 & 121,83 \\
+        Gemini 2.5 Flash & Zero-shot con definiciones
+        & \textbf{0,6100} & \textbf{0,5328} & \textbf{0,6088} & 343,57 \\
+        \bottomrule
+    \end{tabular}
+    }
+\end{table}
+
+Gemini fue el mejor LLM exploratorio, pero su macro-F1 continuó siendo bajo en relación con los dos métodos supervisados. Además, su tiempo registrado incluye pausas deliberadas para respetar límites de uso de la API, por lo que no representa latencia pura del modelo. En Llama 3.3 se observaron algunas respuestas con etiquetas fuera del conjunto permitido, que fueron contabilizadas como errores. Estos fallos de formato fueron poco frecuentes y no explican por sí solos la diferencia de rendimiento.
+
+\section{Discusión}
+
+El orden de los resultados puede parecer contraintuitivo si se interpreta que un modelo fundacional más grande debería resolver automáticamente una tarea sencilla de clasificación. Sin embargo, la comparación no enfrenta solamente capacidades lingüísticas generales: también mide cuánto conoce cada sistema la convención de anotación específica del conjunto de datos.
+
+DistilBERT recibió 15\,923 ejemplos etiquetados durante la selección y 17\,916 en el entrenamiento final. Por lo tanto, pudo aprender directamente las fronteras empíricas entre clases cercanas, como \textit{joy} y \textit{love}, o \textit{fear} y \textit{surprise}. El modelo clásico también aprovechó todos esos ejemplos y capturó asociaciones léxicas muy fuertes. En cambio, el mejor prompt de Llama 3.2 observó solamente un ejemplo por clase. Sus predicciones se apoyaron principalmente en significados generales aprendidos durante el preentrenamiento, que no necesariamente coinciden con la taxonomía y los criterios de anotación del corpus.
+
+La brecha entre \textit{joy} y \textit{love} es ilustrativa. Numerosos textos expresan afecto, satisfacción o admiración de forma simultánea, y una interpretación humana razonable puede diferir de la etiqueta almacenada. Un clasificador supervisado aprende regularidades propias del corpus incluso cuando estas son difíciles de expresar mediante una definición breve. Un LLM, por el contrario, puede producir una clasificación semánticamente defendible pero incompatible con la referencia utilizada para calcular la métrica.
+
+El tamaño del modelo no solucionó completamente este problema. Llama 3.3 70B y Gemini 2.5 Flash mejoraron parcialmente sobre Llama 3.2 en la muestra reducida, pero continuaron lejos de los métodos entrenados para la tarea. Esto sugiere que la principal limitación no fue únicamente la capacidad de Llama 3.2 3B, sino la ausencia de adaptación suficiente al criterio de etiquetado.
+
+El desbalance también influyó. Macro-F1 penalizó con fuerza los errores en \textit{love} y \textit{surprise}, clases con pocos ejemplos. En el enfoque clásico, los pesos balanceados mejoraron el resultado global al elevar el desempeño de las clases minoritarias. En DistilBERT, en cambio, la pérdida ponderada no fue beneficiosa dentro de las configuraciones probadas. Esto muestra que una misma estrategia de corrección de desbalance no necesariamente produce el mismo efecto en representaciones diferentes.
+
+Desde una perspectiva práctica, el enfoque clásico ofrece una relación costo--rendimiento muy favorable: fue rápido, interpretable y quedó relativamente cerca de DistilBERT. El fine-tuning consiguió el mejor desempeño, a cambio de mayor costo computacional. El prompting fue el método más simple en términos de entrenamiento, pero no resultó competitivo para esta tarea y este protocolo experimental.
+
+\section{Limitaciones}
+
+La comparación principal con LLM se restringió a tres configuraciones de prompt y un máximo de seis ejemplos few-shot. No se realizó fine-tuning ni aprendizaje por instrucciones sobre los LLM, ya que eso habría cambiado la naturaleza del tercer enfoque y aumentado considerablemente el presupuesto experimental.
+
+Los modelos Llama 3.3 70B y Gemini 2.5 Flash se evaluaron sobre solo 200 casos de test. Sus métricas tienen mayor variabilidad y no deben compararse como si provinieran del conjunto completo de 2\,000 ejemplos. En particular, Gemini no atravesó una selección completa de configuraciones sobre la totalidad de validación.
+
+Los tiempos tampoco son estrictamente comparables. El modelo clásico y DistilBERT se ejecutaron localmente sobre hardware conocido, mientras que los LLM exploratorios dependieron de servidores externos, límites de cuota y procesamiento por lotes.
+
+Finalmente, el conjunto contiene textos ambiguos, fragmentos poco claros y algunos casos cuya etiqueta puede ser discutible. La limpieza eliminó contradicciones exactas y fugas entre particiones, pero no modificó etiquetas individuales a partir de una revisión subjetiva.
+
+\section{Conclusiones}
+
+El fine-tuning de DistilBERT fue el enfoque más efectivo para la clasificación de emociones, con un macro-F1 de 0,8845. Su ventaja provino de combinar representaciones contextuales preentrenadas con adaptación supervisada a las etiquetas concretas del corpus.
+
+TF--IDF con regresión logística obtuvo un macro-F1 de 0,8352 y constituyó una alternativa sólida, veloz e interpretable. El uso de bigramas y pesos de clase balanceados permitió mejorar especialmente el desempeño sobre clases menos frecuentes.
+
+Los LLM utilizados mediante prompting quedaron considerablemente por debajo. Llama 3.2 3B alcanzó un macro-F1 de 0,4680 sobre el test completo. Los modelos de mayor capacidad produjeron mejoras parciales en una muestra reducida, pero no alteraron la conclusión general. Para esta tarea, disponer de un modelo lingüístico generalista no reemplazó el aprendizaje de la convención específica de anotación a partir de muchos ejemplos supervisados.
+
+En síntesis, los resultados no indican que los LLM sean inferiores en términos generales, sino que el prompting sin adaptación fue menos adecuado para una clasificación cerrada, desbalanceada y dependiente de fronteras de clase particulares. La elección del enfoque debe considerar no solo la capacidad del modelo, sino también la cantidad de datos etiquetados disponibles, el costo computacional, la necesidad de interpretabilidad y el grado de coincidencia entre la tarea real y el conocimiento general del modelo.
+
+\section*{Datos y software}
+
+El procesamiento y los experimentos se implementaron en Python. Se utilizaron, entre otras bibliotecas, pandas, NumPy, scikit-learn, PyTorch, Transformers, Datasets, Ollama, la API de OpenRouter y la API de Gemini. La semilla principal fue 42. Los notebooks separan la preparación de datos, el modelo clásico, el fine-tuning y el enfoque mediante LLM para facilitar la reproducción.
+
+\printbibliography
+
+\end{document}

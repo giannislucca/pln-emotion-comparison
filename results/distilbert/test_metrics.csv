@@ -1,0 +1,2 @@
+model,configuration,training_examples,test_examples,epochs,learning_rate,use_class_weights,max_length,accuracy,macro_f1,weighted_f1,training_time_seconds,test_inference_time_seconds
+DistilBERT,A_lr_5e-5,17916,2000,3,5e-05,False,128,0.9325,0.8844961716087117,0.9319339489000354,1480.3064534000005,17.992154599982314
